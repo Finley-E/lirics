@@ -47,32 +47,55 @@ class PlaybackManager(private val context: Context) {
                     
                     addListener(object : Player.Listener {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                            super.onMediaItemTransition(mediaItem, reason)
-                            val index = currentMediaItemIndex
-                            _currentSongIndex.value = index
-                            val currentQueue = _queue.value
-                            if (index in currentQueue.indices) {
-                                _currentSong.value = currentQueue[index]
-                            } else {
-                                _currentSong.value = null
+                            try {
+                                super.onMediaItemTransition(mediaItem, reason)
+                                val index = currentMediaItemIndex
+                                _currentSongIndex.value = index
+                                val currentQueue = _queue.value
+                                if (index in currentQueue.indices) {
+                                    _currentSong.value = currentQueue[index]
+                                } else {
+                                    _currentSong.value = null
+                                }
+                            } catch (e: Throwable) {
+                                android.util.Log.e("PlaybackManager", "Error in onMediaItemTransition", e)
                             }
                         }
 
                         override fun onIsPlayingChanged(playing: Boolean) {
-                            super.onIsPlayingChanged(playing)
-                            _isPlaying.value = playing
-                            if (playing) {
-                                startProgressTicker()
-                            } else {
-                                stopProgressTicker()
+                            try {
+                                super.onIsPlayingChanged(playing)
+                                _isPlaying.value = playing
+                                if (playing) {
+                                    startProgressTicker()
+                                } else {
+                                    stopProgressTicker()
+                                }
+                            } catch (e: Throwable) {
+                                android.util.Log.e("PlaybackManager", "Error in onIsPlayingChanged", e)
                             }
                         }
 
                         override fun onPlaybackStateChanged(playbackState: Int) {
-                            super.onPlaybackStateChanged(playbackState)
-                            if (playbackState == Player.STATE_ENDED) {
+                            try {
+                                super.onPlaybackStateChanged(playbackState)
+                                if (playbackState == Player.STATE_ENDED) {
+                                    _isPlaying.value = false
+                                    stopProgressTicker()
+                                }
+                            } catch (e: Throwable) {
+                                android.util.Log.e("PlaybackManager", "Error in onPlaybackStateChanged", e)
+                            }
+                        }
+
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            try {
+                                super.onPlayerError(error)
+                                android.util.Log.e("PlaybackManager", "ExoPlayer error occurred during playback", error)
                                 _isPlaying.value = false
                                 stopProgressTicker()
+                            } catch (e: Throwable) {
+                                android.util.Log.e("PlaybackManager", "Error in onPlayerError handler", e)
                             }
                         }
                     })
@@ -87,11 +110,10 @@ class PlaybackManager(private val context: Context) {
     fun playQueue(songs: List<Song>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
         
+        val safeStartIndex = if (startIndex in songs.indices) startIndex else 0
         _queue.value = songs
-        _currentSongIndex.value = startIndex
-        if (startIndex in songs.indices) {
-            _currentSong.value = songs[startIndex]
-        }
+        _currentSongIndex.value = safeStartIndex
+        _currentSong.value = songs[safeStartIndex]
         
         try {
             exoPlayer?.let { player ->
@@ -104,7 +126,7 @@ class PlaybackManager(private val context: Context) {
                         .setMediaId(song.id.toString())
                         .build()
                 }
-                player.setMediaItems(mediaItems, startIndex, 0L)
+                player.setMediaItems(mediaItems, safeStartIndex, 0L)
                 player.prepare()
                 player.play()
             }

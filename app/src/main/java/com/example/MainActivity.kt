@@ -54,8 +54,44 @@ import kotlinx.coroutines.launch
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private var isExceptionHandlerRegistered = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Robust exception trapping to log details of any crashes preventing broken input dispatcher channels
+        if (!isExceptionHandlerRegistered) {
+            val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                try {
+                    val crashFile = java.io.File(applicationContext.filesDir, "crash_trace.txt")
+                    crashFile.writeText("Thread: ${thread.name}\nMessage: ${throwable.message}\nStack: ${throwable.stackTraceToString()}")
+                } catch (e: Exception) {
+                    // Squelched
+                }
+
+                android.util.Log.e("LyrPlayer_Crash", "CRITICAL: Uncaught exception in thread ${thread.name}", throwable)
+                val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                try {
+                    if (isMainThread) {
+                        Toast.makeText(applicationContext, "LyrPlayer system issue logged.", Toast.LENGTH_LONG).show()
+                    }
+                } catch (t: Throwable) {
+                    // Squelch logging-specific side-effects
+                }
+                if (isMainThread) {
+                    // Main thread exception is fatal, must propagate to avoid unresponsive freeze states
+                    defaultHandler?.uncaughtException(thread, throwable)
+                } else {
+                    // Background exception safely trapped/absorbed to safeguard window processes & input channels
+                    android.util.Log.w("LyrPlayer_Crash", "Safely absorbed background exception to fully prevent process termination.")
+                }
+            }
+            isExceptionHandlerRegistered = true
+        }
+
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -75,6 +111,25 @@ class MainActivity : ComponentActivity() {
 fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    
+    // Self-Diagnostic logger tracking on app startup
+    var lastCrashTrace by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            val trace = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val crashFile = java.io.File(context.filesDir, "crash_trace.txt")
+                if (crashFile.exists()) {
+                    val content = crashFile.readText()
+                    if (content.isNotEmpty()) content else null
+                } else null
+            }
+            if (trace != null) {
+                lastCrashTrace = trace
+            }
+        } catch (e: Exception) {
+            // Squelched
+        }
+    }
     
     // UI states from ViewModel
     val songList by viewModel.sortedSongs.collectAsState()
@@ -98,6 +153,7 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
     var editDialogSongs by remember { mutableStateOf<List<Song>?>(null) }
     var showLibraryAssistantDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showApkDownloadInstructionDialog by remember { mutableStateOf(false) }
 
     // Immersive distraction-free mode state
     var isImmersiveMode by remember { mutableStateOf(false) }
@@ -136,19 +192,28 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    // Synchronize scrolling of lyrics when active lyric changes
+    // Synchronize scrolling of lyrics when active lyric changes safely with count binding
     val lyricsListState = rememberLazyListState()
-    LaunchedEffect(currentLyricIndex) {
-        if (currentLyricIndex >= 0 && currentLyricIndex < parsedLyrics.size) {
-            // Animates to center the active lyrics line
-            lyricsListState.animateScrollToItem(currentLyricIndex, scrollOffset = -250)
+    val currentLyricsCount = parsedLyrics.size
+    LaunchedEffect(currentLyricIndex, currentLyricsCount) {
+        if (currentLyricIndex >= 0 && currentLyricIndex < currentLyricsCount) {
+            try {
+                // Animates to center the active lyrics line
+                lyricsListState.animateScrollToItem(currentLyricIndex, scrollOffset = -250)
+            } catch (e: Throwable) {
+                android.util.Log.e("MainActivity", "Error during lyrics scrolling", e)
+            }
         }
     }
 
     // Trigger toast notification when loading is running
     LaunchedEffect(loadStatus) {
         if (loadStatus.isNotEmpty()) {
-            Toast.makeText(context, loadStatus, Toast.LENGTH_SHORT).show()
+            try {
+                Toast.makeText(context.applicationContext, loadStatus, Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                android.util.Log.e("MainActivity", "Error showing toast", e)
+            }
         }
     }
 
@@ -201,6 +266,15 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            showApkDownloadInstructionDialog = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.GetApp,
+                                contentDescription = "Download APK Instructions",
+                                tint = Color(0xFF2EE5B3)
+                            )
+                        }
                         IconButton(onClick = {
                             notificationMessage = "Pristine lossless gapless playback engine active."
                         }) {
@@ -501,7 +575,8 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                             .background(Color(0xFF121215))
                             .padding(16.dp)
                     ) {
-                        if (currentSong == null) {
+                        val song = currentSong
+                        if (song == null) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
@@ -514,7 +589,7 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                                 )
                             }
                         } else {
-                            val activeSong = currentSong!!
+                            val activeSong = song
                             Column(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.SpaceBetween
@@ -969,6 +1044,146 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                     }
                 )
             }
+
+            if (showApkDownloadInstructionDialog) {
+                AlertDialog(
+                    onDismissRequest = { showApkDownloadInstructionDialog = false },
+                    containerColor = Color(0xFF121215),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.GetApp,
+                                contentDescription = "Download APK",
+                                tint = Color(0xFF2EE5B3),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Get Android APK",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "To run LyrPlayer as a fully standalone app on your real Android mobile phone or tablet, you can generate and download the installer (.apk) directly from AI Studio:",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E24)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("1️⃣  Open the project tools menu in the upper-right corner of Google AI Studio.", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("2️⃣  Select the \"Generate APK\" or \"Export ZIP\" action.", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("3️⃣  Once compiled, download the installer directly or share the package with your device.", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            
+                            Text(
+                                text = "LyrPlayer is ultra-lightweight (no internet or cloud servers required) and will run immediately as a high-fidelity offline system on any Android device.",
+                                color = Color.Gray,
+                                fontSize = 11.sp
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2EE5B3)),
+                            onClick = { showApkDownloadInstructionDialog = false }
+                        ) {
+                            Text("Done", color = Color(0xFF003828), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+
+            lastCrashTrace?.let { trace ->
+                AlertDialog(
+                    onDismissRequest = { lastCrashTrace = null },
+                    containerColor = Color(0xFF121215),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = "Crash Diagnostic",
+                                tint = Color(0xFFFF5252),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Uncaught Exception Detected",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "LyrPlayer caught a critical exception during your last session. View trace logs below to optimize execution stability:",
+                                color = Color.LightGray,
+                                fontSize = 12.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 240.dp)
+                                    .background(Color(0xFF1E1E24), RoundedCornerShape(8.dp))
+                                    .padding(10.dp)
+                            ) {
+                                LazyColumn {
+                                    item {
+                                        Text(
+                                            text = trace,
+                                            color = Color(0xFFFF5252),
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2EE5B3)),
+                            onClick = {
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    try {
+                                        val crashFile = java.io.File(context.filesDir, "crash_trace.txt")
+                                        if (crashFile.exists()) {
+                                            crashFile.delete()
+                                        }
+                                    } catch (e: Exception) {
+                                        // Squelched
+                                    }
+                                }
+                                lastCrashTrace = null
+                            }
+                        ) {
+                            Text("Clear & Close", color = Color(0xFF003828), fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { lastCrashTrace = null }
+                        ) {
+                            Text("Dismiss", color = Color.LightGray)
+                        }
+                    }
+                )
+            }
         }
     }
 }
@@ -1097,10 +1312,32 @@ fun SongLibraryRow(
 
 @Composable
 fun VinylCoverIndicator(isPlaying: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1E1E24)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isPlaying) {
+            AnimatingVisualizer()
+        } else {
+            Icon(
+                imageVector = Icons.Default.MusicVideo,
+                contentDescription = "Idle Cover",
+                tint = Color.Gray,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun AnimatingVisualizer() {
     val infiniteTransition = rememberInfiniteTransition(label = "music_visualizer")
     
-    // Low resource consumption pure Canvas Drawing simulation
-    val visualizerScale by infiniteTransition.animateFloat(
+    // Pulse animation runs ONLY when active
+    val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1f,
         targetValue = 1.35f,
         animationSpec = infiniteRepeatable(
@@ -1110,42 +1347,29 @@ fun VinylCoverIndicator(isPlaying: Boolean) {
         label = "pulse"
     )
 
-    Box(
+    Canvas(
         modifier = Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1E1E24)),
-        contentAlignment = Alignment.Center
+            .fillMaxSize()
+            .graphicsLayer(scaleX = pulseScale, scaleY = pulseScale)
     ) {
-        if (isPlaying) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barCount = 4
-                val barWidth = 4.dp.toPx()
-                val gap = 4.dp.toPx()
-                val totalWidth = (barCount * barWidth) + ((barCount - 1) * gap)
-                val startX = (size.width - totalWidth) / 2
+        val barCount = 4
+        val barWidth = 4.dp.toPx()
+        val gap = 4.dp.toPx()
+        val totalWidth = (barCount * barWidth) + ((barCount - 1) * gap)
+        val startX = (size.width - totalWidth) / 2
 
-                for (i in 0 until barCount) {
-                    val progressMod = (System.currentTimeMillis() + i * 200) % 800
-                    val factor = sin((progressMod / 800f) * Math.PI).toFloat()
-                    val barHeight = (size.height * 0.5f) * factor + 5.dp.toPx()
-                    
-                    val x = startX + i * (barWidth + gap)
-                    val y = size.height - barHeight - (size.height * 0.25f)
-                    
-                    drawRect(
-                        color = Color(0xFF2EE5B3),
-                        topLeft = androidx.compose.ui.geometry.Offset(x, y),
-                        size = androidx.compose.ui.geometry.Size(barWidth, barHeight)
-                    )
-                }
-            }
-        } else {
-            Icon(
-                imageVector = Icons.Default.MusicVideo,
-                contentDescription = "Idle Cover",
-                tint = Color.Gray,
-                modifier = Modifier.size(32.dp)
+        for (i in 0 until barCount) {
+            val progressMod = (System.currentTimeMillis() + i * 200) % 800
+            val factor = sin((progressMod / 800f) * Math.PI).toFloat()
+            val barHeight = (size.height * 0.5f) * factor + 5.dp.toPx()
+            
+            val x = startX + i * (barWidth + gap)
+            val y = size.height - barHeight - (size.height * 0.25f)
+            
+            drawRect(
+                color = Color(0xFF2EE5B3),
+                topLeft = androidx.compose.ui.geometry.Offset(x, y),
+                size = androidx.compose.ui.geometry.Size(barWidth, barHeight)
             )
         }
     }

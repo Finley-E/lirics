@@ -318,33 +318,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Helper to parse LRC timestamp definitions `[mm:ss.xx] Lyrics text` into parsed lists.
      */
     private fun parseLyricsText(lyricsText: String): List<LyricLine> {
-        val lines = lyricsText.split("\n")
         val parsed = mutableListOf<LyricLine>()
-        val regex = Regex("\\[(\\d{2}):(\\d{2})\\.(\\d{2})](.*)")
+        try {
+            val lines = lyricsText.split("\n")
+            val regex = Regex("\\[(\\d{2}):(\\d{2})\\.(\\d{2})](.*)")
 
-        lines.forEach { line ->
-            val match = regex.find(line)
-            if (match != null) {
-                val min = match.groupValues[1].toLongOrNull() ?: 0
-                val sec = match.groupValues[2].toLongOrNull() ?: 0
-                val cent = match.groupValues[3].toLongOrNull() ?: 0
-                val text = match.groupValues[4].trim()
-                
-                val timeMs = (min * 60 + sec) * 1000 + (cent * 10)
-                parsed.add(LyricLine(timeMs, text))
-            }
-        }
-
-        if (parsed.isEmpty()) {
-            // Provide automatic spacing fallback if text is normal plain-text lyrics lines
-            var currentMs = 0L
             lines.forEach { line ->
-                val text = line.trim()
-                if (text.isNotEmpty() && !text.startsWith("[")) {
-                    parsed.add(LyricLine(currentMs, text))
-                    currentMs += 6000 // default scrolling line separation of 6 seconds
+                val match = regex.find(line)
+                if (match != null) {
+                    val min = match.groupValues[1].toLongOrNull() ?: 0
+                    val sec = match.groupValues[2].toLongOrNull() ?: 0
+                    val cent = match.groupValues[3].toLongOrNull() ?: 0
+                    val text = match.groupValues[4].trim()
+                    
+                    val timeMs = (min * 60 + sec) * 1000 + (cent * 10)
+                    parsed.add(LyricLine(timeMs, text))
                 }
             }
+
+            if (parsed.isEmpty()) {
+                // Provide automatic spacing fallback if text is normal plain-text lyrics lines
+                var currentMs = 0L
+                lines.forEach { line ->
+                    val text = line.trim()
+                    if (text.isNotEmpty() && !text.startsWith("[")) {
+                        parsed.add(LyricLine(currentMs, text))
+                        currentMs += 6000 // default scrolling line separation of 6 seconds
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error parsing lyrics text", e)
         }
 
         return parsed.sortedBy { it.timeMs }
