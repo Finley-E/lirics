@@ -1,6 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Environment
+import java.io.File
+import android.util.Log
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -157,6 +163,9 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
 
     // Immersive distraction-free mode state
     var isImmersiveMode by remember { mutableStateOf(false) }
+    var lyricsDisplayMode by remember { mutableStateOf("flow") } // "flow" or "book" (Zen booklet style)
+    var bookFontSizeMultiplier by remember { mutableStateOf(1.0f) } // multiplier for customizable reading text size
+    var showDownloadDialog by remember { mutableStateOf(false) }
 
     // Floating message state
     var notificationMessage by remember { mutableStateOf<String?>(null) }
@@ -189,6 +198,16 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
             notificationMessage = "Storage access granted! Scanning libraries..."
         } else {
             notificationMessage = "Access denied. Displaying offline synthesizers."
+        }
+    }
+
+    // System file picker to select multiple audio files and copy them internally
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importAudioFiles(uris)
+            notificationMessage = "Importing files..."
         }
     }
 
@@ -266,6 +285,15 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            fileImportLauncher.launch("audio/*")
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Import Audio Files",
+                                tint = Color(0xFF2EE5B3)
+                            )
+                        }
                         IconButton(onClick = {
                             showApkDownloadInstructionDialog = true
                         }) {
@@ -384,6 +412,18 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 0. Import Audio Files Button
+                            IconButton(
+                                onClick = { fileImportLauncher.launch("audio/*") },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddCircleOutline,
+                                    contentDescription = "Import Audio Files",
+                                    tint = Color(0xFF2EE5B3),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             // 1. Sort Button & Dropdown Menu
                             Box {
                                 IconButton(
@@ -391,7 +431,7 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Sort,
+                                        imageVector = Icons.AutoMirrored.Filled.Sort,
                                         contentDescription = "Sort Library",
                                         tint = Color.LightGray,
                                         modifier = Modifier.size(20.dp)
@@ -654,7 +694,7 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                                             .background(Color(0xFF1A1A22))
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Launch,
+                                            imageVector = Icons.AutoMirrored.Filled.Launch,
                                             contentDescription = "Enter Immersive View",
                                             tint = Color(0xFF2EE5B3)
                                         )
@@ -830,7 +870,142 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Distraction-Free Formatting & Export Toolbar Action Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Left: Flow vs Zen booklet selection
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF101014))
+                                        .padding(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (lyricsDisplayMode == "flow") Color(0xFF1E1E24) else Color.Transparent)
+                                            .clickable { lyricsDisplayMode = "flow" }
+                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.MusicNote,
+                                                contentDescription = null,
+                                                tint = if (lyricsDisplayMode == "flow") Color(0xFF2EE5B3) else Color.Gray,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Flow",
+                                                color = if (lyricsDisplayMode == "flow") Color.White else Color.Gray,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (lyricsDisplayMode == "book") Color(0xFF1E1E24) else Color.Transparent)
+                                            .clickable { lyricsDisplayMode = "book" }
+                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.MenuBook,
+                                                contentDescription = null,
+                                                tint = if (lyricsDisplayMode == "book") Color(0xFF2EE5B3) else Color.Gray,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Booklet",
+                                                color = if (lyricsDisplayMode == "book") Color.White else Color.Gray,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Right: Dynamic formatting actions & save hub
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    // 1. Zoom/Text scale adjust multiplier
+                                    IconButton(
+                                        onClick = {
+                                            bookFontSizeMultiplier = when (bookFontSizeMultiplier) {
+                                                1.0f -> 1.25f
+                                                1.25f -> 1.50f
+                                                else -> 1.0f
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF101014))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FormatSize,
+                                            contentDescription = "Text Size Scale",
+                                            tint = Color.LightGray,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+
+                                    // 2. Clipboard action
+                                    IconButton(
+                                        onClick = {
+                                            val fullText = parsedLyrics.joinToString("\n") { it.text }
+                                            if (fullText.isNotEmpty()) {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                                val clip = android.content.ClipData.newPlainText("Lyrics", fullText)
+                                                clipboard.setPrimaryClip(clip)
+                                                notificationMessage = "Full lyrics copied to clipboard!"
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF101014))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Lyrics Text",
+                                            tint = Color.LightGray,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+
+                                    // 3. Download lyrics option
+                                    IconButton(
+                                        onClick = { showDownloadDialog = true },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF101014))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Download,
+                                            contentDescription = "Download Lyrics Booklet",
+                                            tint = Color(0xFF2EE5B3),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             // Scrollable Immersion Scrolling list
                             Box(
@@ -869,39 +1044,81 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                                         }
                                     }
                                 } else {
-                                    LazyColumn(
-                                        state = lyricsListState,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(vertical = 120.dp), // centers lists beautifully
-                                        verticalArrangement = Arrangement.spacedBy(28.dp)
-                                    ) {
-                                        itemsIndexed(parsedLyrics) { index, lyricLine ->
-                                            val isActiveLine = index == currentLyricIndex
-                                            val alphaVal by animateFloatAsState(
-                                                targetValue = if (isActiveLine) 1.0f else 0.28f,
-                                                animationSpec = tween(durationMillis = 350)
-                                            )
-                                            
-                                            // Lyric row spacing
-                                            Text(
-                                                text = lyricLine.text,
-                                                fontSize = if (isActiveLine) (24 * immersiveLyricsScale).sp else 19.sp,
-                                                style = MaterialTheme.typography.titleLarge.copy(
-                                                    lineHeight = 32.sp,
-                                                    fontFamily = FontFamily.SansSerif,
-                                                    fontWeight = if (isActiveLine) FontWeight.ExtraBold else FontWeight.Medium
-                                                ),
-                                                color = if (isActiveLine) Color(0xFF2EE5B3) else Color.White,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .graphicsLayer(alpha = alphaVal)
-                                                    .clickable { 
-                                                        // Tap line to jump to timing instant! Extreme convenience!
-                                                        viewModel.seekTo(lyricLine.timeMs)
-                                                    }
-                                                    .padding(vertical = 4.dp),
-                                                textAlign = TextAlign.Center
-                                            )
+                                    if (lyricsDisplayMode == "flow") {
+                                        LazyColumn(
+                                            state = lyricsListState,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentPadding = PaddingValues(vertical = 120.dp), // centers lists beautifully
+                                            verticalArrangement = Arrangement.spacedBy(28.dp)
+                                        ) {
+                                            itemsIndexed(parsedLyrics) { index, lyricLine ->
+                                                val isActiveLine = index == currentLyricIndex
+                                                val alphaVal by animateFloatAsState(
+                                                    targetValue = if (isActiveLine) 1.0f else 0.28f,
+                                                    animationSpec = tween(durationMillis = 350)
+                                                )
+                                                
+                                                // Lyric row spacing
+                                                Text(
+                                                    text = lyricLine.text,
+                                                    fontSize = if (isActiveLine) (24 * immersiveLyricsScale).sp else 19.sp,
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        lineHeight = 32.sp,
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = if (isActiveLine) FontWeight.ExtraBold else FontWeight.Medium
+                                                    ),
+                                                    color = if (isActiveLine) Color(0xFF2EE5B3) else Color.White,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer(alpha = alphaVal)
+                                                        .clickable { 
+                                                            // Tap line to jump to timing instant! Extreme convenience!
+                                                            viewModel.seekTo(lyricLine.timeMs)
+                                                        }
+                                                        .padding(vertical = 4.dp),
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        // ZEN BOOKLET MODE: distraction-free prose reader view with stationary highlighting
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+                                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                        ) {
+                                            itemsIndexed(parsedLyrics) { index, lyricLine ->
+                                                val isActiveLine = index == currentLyricIndex
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (isActiveLine) Color(0xFF101413) else Color.Transparent)
+                                                        .clickable { viewModel.seekTo(lyricLine.timeMs) }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    // Minimalist focus dot indicator
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(if (isActiveLine) Color(0xFF2EE5B3) else Color.Transparent)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Text(
+                                                        text = lyricLine.text,
+                                                        fontSize = (16 * bookFontSizeMultiplier).sp,
+                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                            lineHeight = (24 * bookFontSizeMultiplier).sp,
+                                                            fontFamily = FontFamily.SansSerif,
+                                                            fontWeight = if (isActiveLine) FontWeight.Bold else FontWeight.Normal
+                                                        ),
+                                                        color = if (isActiveLine) Color(0xFF2EE5B3) else Color.White.copy(alpha = 0.7f),
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1103,6 +1320,157 @@ fun MusicPlayerApp(viewModel: MainViewModel = viewModel()) {
                             Text("Done", color = Color(0xFF003828), fontWeight = FontWeight.Bold)
                         }
                     }
+                )
+            }
+
+            // Lyrics Download & Sharing Hub Dialog
+            if (showDownloadDialog && currentSong != null) {
+                val song = currentSong!!
+                AlertDialog(
+                    onDismissRequest = { showDownloadDialog = false },
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                tint = Color(0xFF2EE5B3),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Lyrics Download Hub",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Download the high-fidelity lyrics booklet for \"${song.title}\" directly to your device storage or share it.",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            
+                            Spacer(modifier = Modifier.height(4.dp))
+                            
+                            // Option 1: TXT format (Plain copy, clean verses)
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showDownloadDialog = false
+                                        downloadAndExportLyrics(
+                                            context = context,
+                                            song = song,
+                                            exportType = "TXT",
+                                            onSuccess = { msg -> notificationMessage = msg },
+                                            onFailure = { err -> notificationMessage = err }
+                                        )
+                                    },
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E24)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF141416)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Description,
+                                            contentDescription = null,
+                                            tint = Color(0xFF2EE5B3),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Plain Text Booklet (.TXT)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = "Ideal for offline reading or printing without timestamps.",
+                                            color = Color.Gray,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Option 2: LRC Format (Synchronized Timecodes)
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showDownloadDialog = false
+                                        downloadAndExportLyrics(
+                                            context = context,
+                                            song = song,
+                                            exportType = "LRC",
+                                            onSuccess = { msg -> notificationMessage = msg },
+                                            onFailure = { err -> notificationMessage = err }
+                                        )
+                                    },
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E24)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF141416)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccessTime,
+                                            contentDescription = null,
+                                            tint = Color(0xFF2EE5B3),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Synced Timestamps (.LRC)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = "Includes synchronized clock tags for standard audio players.",
+                                            color = Color.Gray,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showDownloadDialog = false }) {
+                            Text("Cancel", color = Color(0xFF2EE5B3), fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    containerColor = Color(0xFF121215),
+                    shape = RoundedCornerShape(16.dp)
                 )
             }
 
@@ -1383,4 +1751,78 @@ fun formatProgressMs(ms: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%02d:%02d", minutes, seconds)
+}
+
+/**
+ * Re-formats, compiles, saves and triggers external sharing options for lyrics seamlessly.
+ */
+fun downloadAndExportLyrics(
+    context: Context,
+    song: Song,
+    exportType: String,
+    onSuccess: (String) -> Unit,
+    onFailure: (String) -> Unit
+) {
+    try {
+        val extension = when (exportType) {
+            "LRC" -> "lrc"
+            else -> "txt"
+        }
+        val fileContent = if (exportType == "LRC") {
+            song.lyrics ?: ""
+        } else {
+            val raw = song.lyrics ?: ""
+            val lines = raw.split("\n")
+            val regex = Regex("\\[\\d{2}:\\d{2}\\.\\d{2}](.*)")
+            lines.map { line ->
+                val match = regex.find(line)
+                if (match != null) match.groupValues[1].trim() else line.trim()
+            }.filter { it.isNotEmpty() }.joinToString("\n")
+        }
+
+        val safeTitle = song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val safeArtist = song.artist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val fileName = "$safeTitle - $safeArtist Lyrics.$extension"
+
+        // 1. Write file to device's public Downloads directory
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        var isSaved = false
+        var statusMsg = ""
+        
+        if (downloadsDir != null) {
+            try {
+                if (!downloadsDir.exists()) {
+                    downloadsDir.mkdirs()
+                }
+                val targetFile = File(downloadsDir, fileName)
+                targetFile.writeText(fileContent)
+                isSaved = true
+                statusMsg = "Lyrics saved to device Downloads directory!"
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Failed writing to public Downloads folder", e)
+            }
+        }
+
+        if (!isSaved) {
+            val appDownloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            val backupFile = File(appDownloadsDir, fileName)
+            backupFile.writeText(fileContent)
+            statusMsg = "Saved to application external downloads: ${backupFile.name}"
+        }
+
+        // 2. Launch universal Android Share Sheet
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "$safeTitle - $safeArtist Lyrics")
+            putExtra(Intent.EXTRA_TEXT, fileContent)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Export & Share Lyrics Booklet")
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
+
+        onSuccess(statusMsg)
+    } catch (e: Exception) {
+        Log.e("MainActivity", "Lyric exporting crashed", e)
+        onFailure("Failed downloading: ${e.localizedMessage}")
+    }
 }

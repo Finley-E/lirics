@@ -1,7 +1,9 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,7 +29,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val db = Room.databaseBuilder(
         application.applicationContext,
         AppDatabase::class.java, "lyrplayer-database"
-    ).fallbackToDestructiveMigration().build()
+    ).fallbackToDestructiveMigration(dropAllTables = true).build()
 
     private val songDao = db.songDao()
 
@@ -566,6 +568,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _loadingStatus.value = ""
+        }
+    }
+
+    /**
+     * Imports standard MP3/WAV/FLAC files via SAF (System File Picker / Document Provider URI)
+     * and copies them into the internal files 'Music' folder to scan their tags.
+     */
+    fun importAudioFiles(uris: List<Uri>) {
+        viewModelScope.launch {
+            _loadingStatus.value = "Importing selected audio files..."
+            val addedCount = withContext(Dispatchers.IO) {
+                val context = getApplication<Application>().applicationContext
+                val musicDir = File(context.filesDir, "Music").apply { mkdirs() }
+                val importedSongs = mutableListOf<Song>()
+
+                uris.forEach { uri ->
+                    try {
+                        var fileName = "imported_${System.currentTimeMillis()}"
+                        // Query the cursor to resolve original file name
+                        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIndex != -1 && cursor.moveToFirst()) {
+                                val name = cursor.getString(nameIndex)
+                                if (!name.isNullOrEmpty()) {
+                                    fileName = name
+                                }
+                            }
+                        }
+
+                        val targetFile = File(musicDir, fileName)
+                        
+                        // Copy the input stream to internal storage
+                        context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                            targetFile.outputStream().use { outputStream ->
+                                inputStream.copyTo(outputStream)
+                            }
+                        }
+
+                        // Read metadata tags
+                        val embeddedTags = com.example.audio.AudioFileTagger.readTags(targetFile)
+                        val title = embeddedTags?.title ?: (targetFile.nameWithoutExtension.split("-").lastOrNull()?.trim() ?: targetFile.nameWithoutExtension)
+                        val artist = embeddedTags?.artist ?: (targetFile.nameWithoutExtension.split("-").firstOrNull()?.trim() ?: "Unknown Artist")
+                        val album = embeddedTags?.album ?: "Imported Tracks"
+                        val trackNumber = embeddedTags?.trackNumber
+                        val year = embeddedTags?.year
+                        val genre = embeddedTags?.genre
+                        val lyrics = embeddedTags?.lyrics
+
+                        importedSongs.add(
+                            Song(
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                filePath = targetFile.absolutePath,
+                                durationMs = 180000, // standard duration placeholder
+                                bitRate = if (targetFile.extension.equals("flac", true)) 850 else 1411,
+                                isDemo = false,
+                                lyrics = lyrics,
+                                trackNumber = trackNumber,
+                                year = year,
+                                genre = genre
+                            )
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed importing file from URI: $uri", e)
+                    }
+                }
+
+                if (importedSongs.isNotEmpty()) {
+                    songDao.insertSongs(importedSongs)
+                }
+                importedSongs.size
+            }
+            if (addedCount > 0) {
+                _loadingStatus.value = "Import complete! $addedCount track(s) added."
+            } else {
+                _loadingStatus.value = "No valid audio files were imported."
+            }
         }
     }
 

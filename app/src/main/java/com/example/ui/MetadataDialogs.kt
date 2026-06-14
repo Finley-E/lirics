@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -443,7 +444,7 @@ fun LibraryAssistantDialog(
                                                         targetArtistSelected = group.canonicalName
                                                     }
                                                 ) {
-                                                    Icon(Icons.Default.CallMerge, contentDescription = "Merge", tint = Color(0xFF2EE5B3), modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = "Merge", tint = Color(0xFF2EE5B3), modifier = Modifier.size(14.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text("Merge...", color = Color.White, fontSize = 11.sp)
                                                 }
@@ -496,7 +497,7 @@ fun LibraryAssistantDialog(
                                                         targetSongSelected = group.songs.firstOrNull()
                                                     }
                                                 ) {
-                                                    Icon(Icons.Default.CallMerge, contentDescription = "Merge Copies", tint = Color(0xFF2EE5B3), modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = "Merge Copies", tint = Color(0xFF2EE5B3), modifier = Modifier.size(14.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text("Deduplicate...", color = Color.White, fontSize = 11.sp)
                                                 }
