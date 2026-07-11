@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hud_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Inner container mimicking tactical HUD styling -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0A0C11"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="THE HUD COMPANION"
+            android:textColor="#00FFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="6dp"
+            android:background="#2C3241" />
+
+        <!-- Status level indicator -->
+        <TextView
+            android:id="@+id/widget_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="STATUS: STABLE"
+            android:textColor="#FFFFBF00"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <!-- Energy indicator level -->
+        <TextView
+            android:id="@+id/widget_energy"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="BATTERY: 65%"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+
+        <!-- Active Quest indicator -->
+        <TextView
+            android:id="@+id/widget_quest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="QUEST: DevOps preparation"
+            android:textColor="#E0E0E0"
+            android:textSize="10sp"
+            android:textStyle="italic" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="[ TAP TO LOG METRICS ]"
+            android:textColor="#808080"
+            android:textSize="8sp"
+            android:gravity="center_horizontal" />
+
+    </LinearLayout>
+</LinearLayout>

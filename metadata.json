@@ -1,6 +1,6 @@
 {
-  "name": "LyrPlayer",
-  "description": "A clean, simple minimalist offline FLAC player with gapless playback and Gemini-powered lyrics retrieval & formatting.",
+  "name": "The HUD",
+  "description": "A tactical live metrics ambient HUD featuring a persistent, animated geometric avatar companion whose emotional states react directly to life logging statistics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
